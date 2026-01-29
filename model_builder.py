@@ -495,21 +495,25 @@ def build_head_config(layers: List[LayerInfo]) -> Dict[str, Any]:
 
 
 def extract_head_weights(layers: List[LayerInfo]) -> Dict[str, torch.Tensor]:
-    """Extract weights from head layers"""
+    """Extract weights from head layers.
+
+    Uses the same index as DynamicHead's nn.ModuleList —
+    always increments layer_idx for every non-Unknown layer,
+    including parameterless ones (ReLU, Dropout, etc.).
+    """
     weights = {}
     layer_idx = 0
-    
+
     for layer in layers:
         if layer.type_name.startswith("Unknown"):
             continue
-        
+
         state = layer.module.state_dict()
         for key, tensor in state.items():
             weights[f"layers.{layer_idx}.{key}"] = tensor.clone()
-        
-        if state:
-            layer_idx += 1
-    
+
+        layer_idx += 1
+
     return weights
 
 
@@ -747,6 +751,7 @@ def create_package(
     model_path: str,
     dataset_name: str,
     output_dir: Optional[str] = None,
+    is_llm: bool = False,
 ) -> Optional[Path]:
     """
     Create Decloud model package
@@ -759,7 +764,12 @@ def create_package(
     Returns:
         Path to created package or None on error
     """
-    
+
+    # LLM models use a separate LoRA-based pipeline
+    if is_llm:
+        from llm_builder import create_llm_package
+        return create_llm_package(model_path, dataset_name, output_dir=output_dir)
+
     if output_dir:
         output = Path(output_dir)
     else:
@@ -833,6 +843,7 @@ def create_package(
         "embedding_dim": int(embeddings.shape[1]),
         "num_samples": int(embeddings.shape[0]),
         "head_params_ratio": config.head_ratio,
+        "isLLM": False,
     }
     
     head_weights = extract_head_weights(head_layers)

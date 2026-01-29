@@ -46,9 +46,21 @@ class DeCloudCreator:
     # Package Creation
     # ═══════════════════════════════════════════════════════════════
     
-    def build_package(self, model_path: str, dataset: str) -> Optional[Path]:
+    def build_package(
+        self,
+        model_path: str,
+        dataset: str,
+        is_llm: bool = False,
+        split_ratio: float = 0.75,
+    ) -> Optional[Path]:
         """Build model package from local model"""
-        return create_package(model_path, dataset)
+        if is_llm:
+            from llm_builder import create_llm_package
+            return create_llm_package(
+                model_path, dataset,
+                split_ratio=split_ratio,
+            )
+        return create_package(model_path, dataset, is_llm=False)
     
     async def upload_package(self, package_dir: Path, dataset: str) -> Optional[str]:
         """Upload package to IPFS via Lighthouse"""

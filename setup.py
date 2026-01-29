@@ -11,6 +11,7 @@ setup(
         "ipfs_client",
         "lighthouse_client",
         "model_builder",
+        "llm_builder",
         "creator",
         "main",
     ],

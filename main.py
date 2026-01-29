@@ -64,14 +64,10 @@ def setup():
         console.print(f"[red]Invalid private key: {e}[/red]")
         return
     
-    # Network
-    console.print("\n[yellow]Select network:[/yellow]")
-    for i, net in enumerate(["devnet", "mainnet", "testnet"], 1):
-        console.print(f"  {i}. {net}")
-    
-    network_choice = Prompt.ask("Network", choices=["1", "2", "3"], default="1")
-    network = ["devnet", "mainnet", "testnet"][int(network_choice) - 1]
-    
+    # Network — always mainnet
+    network = "mainnet"
+    console.print(f"[green]✓ Network: {network}[/green]")
+
     # Create Lighthouse API key automatically from Solana private key
     console.print("\n[yellow]Creating Lighthouse Storage API key...[/yellow]")
     console.print("[dim]Using your Solana wallet for IPFS uploads[/dim]")
@@ -115,16 +111,10 @@ def setup():
 
 
 @cli.command()
-@click.option("--network", "-n", type=click.Choice(["devnet", "mainnet", "testnet"]))
-def network(network):
-    """Change or show network"""
-    if network:
-        config.network = network
-        config.save()
-        console.print(f"[green]✓ Network: {network}[/green]")
-    else:
-        console.print(f"Network: [cyan]{config.network}[/cyan]")
-        console.print(f"RPC: [dim]{config.rpc_url}[/dim]")
+def network():
+    """Show current network (always mainnet)"""
+    console.print(f"Network: [cyan]{config.network}[/cyan]")
+    console.print(f"RPC: [dim]{config.rpc_url}[/dim]")
 
 
 @cli.group()
@@ -165,31 +155,40 @@ def rpc_show():
 # ═══════════════════════════════════════════════════════════════
 
 @cli.command()
-@click.option("--model", "-m", required=True, help="Path to PyTorch model (.pt/.pth)")
+@click.option("--model", "-m", required=True, help="Path to PyTorch model (.pt/.pth) or HuggingFace model ID for LLM")
 @click.option("--dataset", "-d", required=True, help="Dataset name (e.g., Cifar10)")
 @click.option("--output", "-o", help="Output directory")
 @click.option("--upload", "-u", is_flag=True, help="Upload to IPFS after building")
-def build(model, dataset, output, upload):
+@click.option("--is-llm", is_flag=True, default=False, help="Mark model as LLM")
+@click.option("--split-ratio", type=float, default=0.75, help="Encoder/head split ratio (LLM only, default: 0.75)")
+def build(model, dataset, output, upload, is_llm, split_ratio):
     """Build model package from local model"""
-    
+
     if dataset not in DATASETS:
         console.print(f"[red]Unknown dataset: {dataset}[/red]")
         console.print(f"[dim]Available: {', '.join(list(DATASETS.keys())[:10])}...[/dim]")
         return
-    
-    if not Path(model).exists():
+
+    if not is_llm:
+        is_llm = Confirm.ask("Is this an LLM model?", default=False)
+
+    # For non-LLM models, check that the file exists locally
+    if not is_llm and not Path(model).exists():
         console.print(f"[red]Model file not found: {model}[/red]")
         return
-    
+
     creator = get_creator()
-    package_path = creator.build_package(model, dataset)
-    
+    package_path = creator.build_package(
+        model, dataset, is_llm=is_llm,
+        split_ratio=split_ratio,
+    )
+
     if not package_path:
         console.print("[red]✗ Package build failed[/red]")
         return
-    
+
     console.print(f"\n[green]✓ Package built: {package_path}[/green]")
-    
+
     if upload:
         if not config.has_lighthouse():
             console.print("[red]Lighthouse not configured. Run setup first.[/red]")
@@ -406,40 +405,49 @@ def list_datasets():
 # ═══════════════════════════════════════════════════════════════
 
 @cli.command()
-@click.option("--model", "-m", required=True, help="Path to model")
+@click.option("--model", "-m", required=True, help="Path to model or HuggingFace model ID for LLM")
 @click.option("--dataset", "-d", required=True, help="Dataset name")
 @click.option("--reward", "-r", required=True, type=float, help="Reward in SOL")
 @click.option("--min-rating", type=float, default=5.0, help="Min trainer rating (1.0-5.0 stars)")
-def launch(model, dataset, reward, min_rating):
+@click.option("--is-llm", is_flag=True, default=False, help="Mark model as LLM")
+@click.option("--split-ratio", type=float, default=0.75, help="Encoder/head split ratio (LLM only, default: 0.75)")
+def launch(model, dataset, reward, min_rating, is_llm, split_ratio):
     """Build, upload and create round in one command"""
-    
+
     if dataset not in DATASETS:
         console.print(f"[red]Unknown dataset: {dataset}[/red]")
         return
-    
-    if not Path(model).exists():
-        console.print(f"[red]Model not found: {model}[/red]")
-        return
-    
+
     if not config.has_lighthouse():
         console.print("[red]Lighthouse not configured. Run setup first.[/red]")
         return
-    
+
     if min_rating < 1.0 or min_rating > 5.0:
         console.print(f"[red]Min rating must be between 1.0 and 5.0[/red]")
         return
-    
+
+    if not is_llm:
+        is_llm = Confirm.ask("Is this an LLM model?", default=False)
+
+    # For non-LLM models, check that the file exists locally
+    if not is_llm and not Path(model).exists():
+        console.print(f"[red]Model not found: {model}[/red]")
+        return
+
     creator = get_creator()
-    
+
     # Check balance
     balance = creator.get_balance()
     if balance < reward + 0.01:
         console.print(f"[red]Insufficient balance: {balance:.4f} SOL[/red]")
         return
-    
+
     # 1. Build
     console.print("\n[bold cyan]Step 1: Building package...[/bold cyan]")
-    package_path = creator.build_package(model, dataset)
+    package_path = creator.build_package(
+        model, dataset, is_llm=is_llm,
+        split_ratio=split_ratio,
+    )
     
     if not package_path:
         console.print("[red]✗ Build failed[/red]")

@@ -697,6 +697,7 @@ def create_package(
     limit: int = 10000,
     batch_size: int = 64,
     device: str = "cpu",
+    is_llm: bool = False,
 ) -> bool:
     """Create Decloud package"""
     
@@ -776,6 +777,7 @@ def create_package(
         "embedding_dim": int(embeddings.shape[1]),
         "num_samples": int(embeddings.shape[0]),
         "head_params_ratio": HEAD_PARAMS_RATIO,
+        "isLLM": is_llm,
     }
     
     head_weights = extract_head_weights(head_layers)
@@ -833,12 +835,25 @@ def interactive():
     
     # Output
     output = Prompt.ask("Output directory", default="./decloud_package")
-    
+
+    # LLM?
+    is_llm = Confirm.ask("Is this an LLM model?", default=False)
+
     # Device
     device = "cuda" if torch.cuda.is_available() else "cpu"
     console.print(f"[dim]Device: {device}[/dim]")
-    
-    create_package(model_path, dataset, output, device=device)
+
+    if is_llm:
+        # LLM pipeline
+        split_ratio = float(Prompt.ask("Split ratio (encoder fraction)", default="0.75"))
+
+        from llm_builder import create_llm_package
+        create_llm_package(
+            model_path, dataset, output_dir=output,
+            split_ratio=split_ratio,
+        )
+    else:
+        create_package(model_path, dataset, output, device=device, is_llm=False)
 
 
 def main():
@@ -849,14 +864,23 @@ def main():
     parser.add_argument("--limit", "-l", type=int, default=10000, help="Max samples")
     parser.add_argument("--batch-size", "-b", type=int, default=64, help="Batch size")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    
+    parser.add_argument("--is-llm", action="store_true", default=False, help="Mark model as LLM")
+    parser.add_argument("--split-ratio", type=float, default=0.75, help="Encoder/head split ratio (LLM only)")
+
     args = parser.parse_args()
-    
+
     if args.model and args.dataset:
-        create_package(
-            args.model, args.dataset, args.output,
-            args.limit, args.batch_size, args.device
-        )
+        if args.is_llm:
+            from llm_builder import create_llm_package
+            create_llm_package(
+                args.model, args.dataset, output_dir=args.output,
+                split_ratio=args.split_ratio,
+            )
+        else:
+            create_package(
+                args.model, args.dataset, args.output,
+                args.limit, args.batch_size, args.device, is_llm=False,
+            )
     else:
         interactive()
 
