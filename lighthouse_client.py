@@ -248,25 +248,27 @@ class LighthouseClient:
         try:
             headers = self._get_headers()
             
-            # Collect all files
+            # Collect all files recursively (including subdirectories like tokenizer/)
             files_to_upload = []
-            for file_path in directory.iterdir():
+            for file_path in directory.rglob("*"):
                 if file_path.is_file():
-                    files_to_upload.append(file_path)
-            
+                    # Get relative path from package root
+                    rel_path = file_path.relative_to(directory)
+                    files_to_upload.append((file_path, rel_path))
+
             if not files_to_upload:
                 console.print("[red]No files to upload[/red]")
                 return None
-            
+
             async with aiohttp.ClientSession() as session:
                 data = aiohttp.FormData()
-                
-                # Add all files with directory prefix
-                for file_path in files_to_upload:
+
+                # Add all files with directory structure preserved
+                for file_path, rel_path in files_to_upload:
                     data.add_field(
                         'file',
                         open(file_path, 'rb'),
-                        filename=f"{name}/{file_path.name}",
+                        filename=f"{name}/{rel_path}",
                         content_type='application/octet-stream'
                     )
                 
